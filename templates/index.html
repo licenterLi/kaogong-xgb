@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>行测命题趋势预测 · 题库工作台</title>
+  <!-- 不吃 favicon 请求：本地面板不需要它，省一个 404 -->
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css?v=20261220c">
+</head>
+<body>
+<header>
+  <h1>行测命题趋势预测</h1>
+  <span class="tag">本地运行 · 数据自持</span>
+  <nav>
+    <button data-page="home" class="on">概览</button>
+    <button data-page="quiz">刷题练习</button>
+    <button data-page="ans">答案分布</button>
+    <button data-page="board">数据看板</button>
+    <button data-page="predict">命题预测</button>
+    <button data-page="paper">组卷导出</button>
+    <button data-page="browse">题库浏览</button>
+    <button data-page="recurring">复现题榜</button>
+  </nav>
+</header>
+
+<main>
+  <!-- 概览 -->
+  <section id="page-home" class="page on">
+    <div id="firstRunBox" hidden></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid2">
+      <div class="card">
+        <h2>逐年入库题量<span class="sub">缺口说明：某年偏少通常是该年卷还没上传</span></h2>
+        <div id="yearChart"></div>
+      </div>
+      <div class="card">
+        <h2>模块分布</h2>
+        <div id="moduleChart"></div>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h2>模型状态</h2>
+        <div id="modelBox" class="muted small">加载中…</div>
+      </div>
+      <div class="card">
+        <h2>最近导入</h2>
+        <div id="uploadBox" class="muted small">还没有导入记录</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 刷题练习 -->
+  <section id="page-quiz" class="page">
+    <div class="card">
+      <h2>刷题 / 自测<span class="sub">逐题判对错、当题看解析，答完出正确率与薄弱项</span></h2>
+      <div class="row">
+        <label class="field">省份 <select id="quizRegion"></select></label>
+        <label class="field">模块 <select id="quizModule"></select></label>
+        <label class="field">范围
+          <select id="quizScope">
+            <option value="all">全部年份</option>
+            <option value="recent3">近三年</option>
+            <option value="recurring">跨省复现题</option>
+          </select>
+        </label>
+        <label class="field">题量
+          <select id="quizN">
+            <option value="10">10</option>
+            <option value="20" selected>20</option>
+            <option value="40">40</option>
+          </select>
+        </label>
+        <button class="btn primary" id="quizStart">开始</button>
+        <span class="muted small" id="quizPoolInfo"></span>
+      </div>
+      <div class="row" style="margin-bottom:0">
+        <span class="muted small">错题本 <b id="wrongCount">0</b> 题</span>
+        <button class="btn" id="wrongOnly">只刷错题</button>
+        <button class="btn" id="wrongCsv">导出 CSV</button>
+        <button class="btn" id="wrongClear">清空</button>
+        <span class="muted small">答对会自动移出错题本；错题本存在本机浏览器里，不上传</span>
+      </div>
+    </div>
+    <div id="quizStage"></div>
+  </section>
+
+  <!-- 答案分布（蒙题参考） -->
+  <section id="page-ans" class="page">
+    <div class="card">
+      <div class="row">
+        <label class="field">地区
+          <select id="ansRegion"></select>
+        </label>
+        <label class="field">统计范围
+          <select id="ansScope">
+            <option value="0">全部年份（2016 起）</option>
+            <option value="2022">近 5 年（2022 起）</option>
+            <option value="2024">近 3 年（2024 起）</option>
+          </select>
+        </label>
+        <button class="btn primary" id="ansReload">统计</button>
+        <button class="btn" id="ansCsv">下载 CSV</button>
+      </div>
+      <div class="muted small">
+        四选一盲蒙的基准是 <b>25%</b>；「偏差」= 该模块最常出现的选项比 25% 高几个百分点。
+        只统计单选且答案明确的题（A/B/C/D 单字母），多选与脏数据不计入。
+      </div>
+    </div>
+    <div id="ansSummary"></div>
+    <div class="tabs">
+      <button data-level="module" class="on">模块级</button>
+      <button data-level="qtype">题型级（22 个细类）</button>
+    </div>
+    <div id="ansModuleView">
+      <div id="ansModuleCards" class="grid2"></div>
+      <div class="card">
+        <h2>每个省 × 每个模块，蒙哪个字母<span class="sub">单元格 = 最常出现的选项和占比，鼠标悬停看 A/B/C/D 完整分布</span></h2>
+        <div id="ansMatrix" style="overflow:auto"></div>
+      </div>
+      <div class="card">
+        <div id="ansNote" class="muted small">加载中…</div>
+      </div>
+    </div>
+    <div id="ansQtypeView" style="display:none">
+      <div class="card">
+        <h2>每个题型，蒙哪个字母<span class="sub">按样本数降序；n&lt;200 标样本偏少，n&lt;50 只显示分布不给建议</span></h2>
+        <div id="ansQtypeTable" style="overflow:auto"></div>
+        <div id="ansQtypeNote" class="muted small" style="margin-top:10px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 看板 -->
+  <section id="page-board" class="page">
+    <div class="card">
+      <div class="row">
+        <label class="field">地区
+          <select id="boardRegion"></select>
+        </label>
+        <label class="field">模块
+          <select id="boardModule"></select>
+        </label>
+        <button class="btn" id="boardReload">刷新</button>
+        <span class="muted small">表格里数字是该年该题型的题量，颜色越深越多</span>
+      </div>
+      <div id="boardHeat"></div>
+    </div>
+    <div class="card">
+      <h2>模块逐年题量</h2>
+      <div id="boardModules"></div>
+    </div>
+  </section>
+
+  <!-- 预测 -->
+  <section id="page-predict" class="page">
+    <div class="card">
+      <div class="row">
+        <label class="field">地区
+          <select id="predRegion"></select>
+        </label>
+        <label class="field">预测年份
+          <input type="number" id="predYear" value="2027" style="width:100px">
+        </label>
+        <button class="btn primary" id="doPredict">开始预测</button>
+        <button class="btn" id="doTrain">重新训练模型</button>
+        <button class="btn" id="doReport">导出预测报告</button>
+      </div>
+      <div class="muted small">
+        预测对象是「模块 × 题型」的出题结构与题量，不是具体题目；模型用时间切分做过验证，
+        指标如实显示在下方（XGBoost 与「近三年均值」基线对比）。
+      </div>
+    </div>
+    <div id="predResult"></div>
+  </section>
+
+  <!-- 组卷 -->
+  <section id="page-paper" class="page">
+    <div class="card">
+      <h2>按预测结构组一份练习卷</h2>
+      <div class="row">
+        <label class="field">地区
+          <select id="paperRegion"></select>
+        </label>
+        <label class="field">目标年份
+          <input type="number" id="paperYear" value="2027" style="width:96px">
+        </label>
+        <label class="field">总题数
+          <input type="number" id="paperTotal" value="40" style="width:90px">
+        </label>
+        <label class="field">只抽哪年及以后
+          <input type="number" id="paperFrom" value="2022" style="width:96px">
+        </label>
+        <button class="btn primary" id="doPaper">生成预测卷</button>
+        <button class="btn" id="dlPaper" disabled>下载 Markdown</button>
+      </div>
+      <div class="muted small">抽样规则：按预测配额分题型抽题，同地区优先、近年优先、题目不重复；不是原题押题。</div>
+      <div id="paperResult"></div>
+    </div>
+  </section>
+
+  <!-- 浏览 -->
+  <section id="page-browse" class="page">
+    <div class="card">
+      <div class="row">
+        <label class="field">地区 <select id="brRegion"></select></label>
+        <label class="field">模块 <select id="brModule"></select></label>
+        <label class="field">关键词 <input type="text" id="brKeyword" placeholder="题干包含…" style="width:160px"></label>
+        <button class="btn" id="brSearch">查询</button>
+      </div>
+      <div id="brTable"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="brPrev">上一页</button>
+        <span class="muted small" id="brPageInfo"></span>
+        <button class="btn" id="brNext">下一页</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="muted small">只看非图片题：题库里 has_img=1 的题在网页上没有图（题干里的 [图] 占位），做题会没法判断，所以题库浏览默认排除。</div>
+    </div>
+  </section>
+
+  <!-- 复现题榜 -->
+  <section id="page-recurring" class="page">
+    <div class="card">
+      <h2 id="recTitle">跨省高频复现题<span class="sub" id="recSub">加载中…</span></h2>
+      <div class="row">
+        <label class="field">模块 <select id="recModule"></select></label>
+        <label class="field">地区 <select id="recRegion"></select></label>
+        <label class="field">最少出现地区数
+          <select id="recMin">
+            <option value="2" selected>2 个</option>
+            <option value="3">3 个</option>
+            <option value="4">4 个</option>
+            <option value="5">5 个</option>
+          </select>
+        </label>
+        <button class="btn primary" id="recReload">刷新</button>
+      </div>
+      <div class="muted small">
+        口径：同一道题（dedup_key）出现在 <b>≥2 个不同地区</b>算复现。已剔除模板假重复——只取 has_img=0、题干不含「[图]」、
+        且同一题干全库出现 ≤5 次的题，再按 dedup_key 分组（图形题通用题干会把不同题误并成一道）。
+        排序：先按出现地区数降序，再按年份跨度降序。
+      </div>
+    </div>
+    <div class="card">
+      <div id="recList" style="overflow:auto"></div>
+      <div class="row" style="margin:12px 0 0">
+        <button class="btn" id="recMore" disabled>加载更多</button>
+        <span class="muted small" id="recMoreInfo"></span>
+      </div>
+    </div>
+    <div id="recDetail"></div>
+  </section>
+</main>
+
+<footer class="foot">
+  行测题库工作台 v1.1.0 · 纯本地运行，题目与错题都存在你自己电脑上 ·
+  <span id="footHealth" class="muted"></span>
+</footer>
+
+<div id="toast"></div>
+<script src="/static/app.js?v=20261220d"></script>
+</body>
+</html>

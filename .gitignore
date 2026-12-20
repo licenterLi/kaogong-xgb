@@ -1,0 +1,35 @@
+# 依赖与虚拟环境
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+
+# 题库数据：太大，而且是你自己的数据，不进仓库
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/*.bak
+data/*.sqlite3
+
+# 训练产物：和你的题库绑定，clone 后自己点「重新训练模型」
+data/model_*.json
+
+# 运行产物
+output/*.csv
+output/*.json
+output/*.html
+output/*.md
+output/验收截图/
+server.*.log
+待上传/
+
+# 个人配置（从 config.example.json 复制而来）
+config.json
+
+# 编辑器
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
