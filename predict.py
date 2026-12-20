@@ -155,14 +155,22 @@ def train(con: sqlite3.Connection, train_until: int | None = None,
 
     reg = _make_reg()
     reg.fit(tr[FEATURES], tr["count"])
-    clf = _make_clf()
-    clf.fit(tr[FEATURES], tr["appear"])
+
+    # 训练集里题型要么年年考、要么从不考 → 分类器无类别可分，退化为常数概率
+    if tr["appear"].nunique() < 2:
+        clf = None
+        clf_constant: float | None = float(tr["appear"].iloc[0])
+        te["p_appear"] = clf_constant
+    else:
+        clf = _make_clf()
+        clf.fit(tr[FEATURES], tr["appear"])
+        clf_constant = None
+        te["p_appear"] = clf.predict_proba(te[FEATURES])[:, 1]
 
     reg_pred = np.clip(reg.predict(te[FEATURES]), 0, None)
     te["pred_reg"] = reg_pred
     te["pred_base"] = te["mean3"].fillna(0).values
     te["pred_blend"] = BLEND_W * te["pred_reg"] + (1 - BLEND_W) * te["pred_base"]
-    te["p_appear"] = clf.predict_proba(te[FEATURES])[:, 1]
 
     def _mae(a, b):
         return round(float(np.mean(np.abs(np.asarray(a) - np.asarray(b)))), 3)
@@ -171,6 +179,7 @@ def train(con: sqlite3.Connection, train_until: int | None = None,
     blend_hit, blend_rho = _top3_and_rho(te, "pred_blend")
 
     rule_score = (te["c1"].fillna(0) > 0).astype(float)
+    both = te["appear"].nunique() == 2          # 测试集只有一类时 AUC 无定义
     metrics = {
         "trained_at": datetime.now().isoformat(timespec="seconds"),
         "train_rows": int(len(tr)), "test_rows": int(len(te)),
@@ -183,9 +192,10 @@ def train(con: sqlite3.Connection, train_until: int | None = None,
         "blend_mae_rounded": _mae(te["pred_blend"].round(), te["count"]),
         "blend_top3_hit": blend_hit, "baseline_top3_hit": base_hit,
         "blend_spearman": blend_rho, "baseline_spearman": base_rho,
-        "appear_auc": round(float(roc_auc_score(te["appear"], te["p_appear"])), 4),
-        "appear_auc_rule": round(float(roc_auc_score(te["appear"], rule_score)), 4),
+        "appear_auc": round(float(roc_auc_score(te["appear"], te["p_appear"])), 4) if both else None,
+        "appear_auc_rule": round(float(roc_auc_score(te["appear"], rule_score)), 4) if both else None,
         "appear_rate": round(float(usable["appear"].mean()), 3),
+        "clf_constant": clf_constant,
         "feature_importance": dict(sorted(
             zip(FEATURES, [round(float(v), 4) for v in reg.feature_importances_]),
             key=lambda kv: -kv[1])),
@@ -193,7 +203,10 @@ def train(con: sqlite3.Connection, train_until: int | None = None,
 
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     reg.save_model(str(REG_PATH))
-    clf.save_model(str(CLF_PATH))
+    if clf is not None:
+        clf.save_model(str(CLF_PATH))
+    elif CLF_PATH.exists():
+        CLF_PATH.unlink()                       # 清掉旧分类器，避免和这份 meta 对不上
     META_PATH.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
     return metrics
 
@@ -203,9 +216,11 @@ def train(con: sqlite3.Connection, train_until: int | None = None,
 def _load_models():
     from xgboost import XGBClassifier, XGBRegressor
 
-    if not (REG_PATH.exists() and CLF_PATH.exists()):
+    if not REG_PATH.exists():
         return None, None
     reg = XGBRegressor(); reg.load_model(str(REG_PATH))
+    if not CLF_PATH.exists():                 # 出现概率是常数时没有分类器文件
+        return reg, None
     clf = XGBClassifier(); clf.load_model(str(CLF_PATH))
     return reg, clf
 
@@ -227,6 +242,7 @@ def predict_next(con: sqlite3.Connection, region: str, target_year: int) -> dict
     reg, clf = _load_models()
     if reg is None:
         return {"error": "模型还没训练，先点「重新训练模型」"}
+    metrics = json.loads(META_PATH.read_text(encoding="utf-8")) if META_PATH.exists() else {}
 
     panel = build_panel(con)
     if panel.empty:
@@ -252,7 +268,11 @@ def predict_next(con: sqlite3.Connection, region: str, target_year: int) -> dict
     sub = sub.copy()
     sub["pred_reg"] = np.clip(reg.predict(sub[FEATURES]), 0, None)
     sub["pred_count"] = BLEND_W * sub["pred_reg"] + (1 - BLEND_W) * sub["mean3"].fillna(0)
-    sub["p_appear"] = clf.predict_proba(sub[FEATURES])[:, 1]
+    if clf is not None:
+        sub["p_appear"] = clf.predict_proba(sub[FEATURES])[:, 1]
+    else:
+        c = metrics.get("clf_constant")
+        sub["p_appear"] = 0.5 if c is None else float(c)
 
     total = float(sub["pred_count"].sum())
     sub["pred_share"] = sub["pred_count"] / total if total else 0.0
@@ -300,7 +320,6 @@ def predict_next(con: sqlite3.Connection, region: str, target_year: int) -> dict
     for it in items:
         by_module[it["module"]] = by_module.get(it["module"], 0) + it["pred_count"]
 
-    metrics = json.loads(META_PATH.read_text(encoding="utf-8")) if META_PATH.exists() else {}
     return {
         "region": region, "target_year": target_year,
         "total_pred": round(total, 1),

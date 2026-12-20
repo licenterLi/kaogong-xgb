@@ -114,7 +114,7 @@ async function loadOverview() {
   const m = ov.model;
   $('#modelBox').innerHTML = m ? `
     <div>训练于 ${esc(m.trained_at || '—')}　训练 ${m.train_rows} 行 / 测试 ${m.test_rows} 行</div>
-    <div style="margin-top:8px">出现概率 AUC：<b>${m.appear_auc}</b>　<span class="muted">规则基线 ${m.appear_auc_rule}</span></div>
+    <div style="margin-top:8px">出现概率 AUC：<b>${m.appear_auc ?? '—'}</b>　<span class="muted">规则基线 ${m.appear_auc_rule ?? '—'}</span></div>
     <div>题量 MAE：<b>${m.blend_mae_rounded}</b>　<span class="muted">均值基线 ${m.baseline_mae}</span></div>
     <div>Top3 命中：<b>${m.blend_top3_hit ?? '—'}</b>　<span class="muted">均值基线 ${m.baseline_top3_hit ?? '—'}</span></div>`
     : '<div>还没训练。到「命题预测」点一次<b>重新训练模型</b>。</div>';
@@ -366,7 +366,7 @@ async function doTrain() {
   try {
     const m = await api('/api/train', { method: 'POST' });
     if (m.error) throw new Error(m.error);
-    toast(`训练完成：AUC ${m.appear_auc}，MAE ${m.blend_mae_rounded}`);
+    toast(`训练完成：AUC ${m.appear_auc ?? '—'}，MAE ${m.blend_mae_rounded}`);
     loadOverview();
   } catch (e) {
     toast('训练失败：' + e.message);

@@ -58,7 +58,7 @@ def healthz():
         "ok": True,
         "questions": total,
         "regions": regions,
-        "model_trained": P.REG_PATH.exists() and P.CLF_PATH.exists(),
+        "model_trained": P.REG_PATH.exists(),
         "db_path": str(config.DB_PATH),
         "data_dir": str(config.DATA_DIR),
         "version": VERSION,
@@ -498,7 +498,7 @@ def build_report_html(res: dict) -> str:
 地区 {html.escape(res['region'])}　基于题库历史频次趋势（非原题预测）</p>
 {warn}
 <div class="kpi">
-  <div><span class=note>出现概率 AUC</span><b>{m.get('appear_auc','—')}</b><span class=note>规则基线 {m.get('appear_auc_rule','—')}</span></div>
+  <div><span class=note>出现概率 AUC</span><b>{m.get('appear_auc') if m.get('appear_auc') is not None else '—'}</b><span class=note>规则基线 {m.get('appear_auc_rule') if m.get('appear_auc_rule') is not None else '—'}</span></div>
   <div><span class=note>题量 MAE</span><b>{m.get('blend_mae_rounded','—')}</b><span class=note>均值基线 {m.get('baseline_mae','—')}</span></div>
   <div><span class=note>Top3 命中</span><b>{m.get('blend_top3_hit','—')}</b><span class=note>均值基线 {m.get('baseline_top3_hit','—')}</span></div>
 </div>
